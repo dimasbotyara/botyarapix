@@ -216,6 +216,15 @@ bool stdinReadable(int timeoutMs) {
     return ::select(STDIN_FILENO + 1, &set, nullptr, nullptr, timeoutMs >= 0 ? &tv : nullptr) > 0;
 }
 
+#else
+
+/// Windows reads menu keys with _getch(), which is already non-echoing and
+/// character-oriented; no termios-style mode transition is required.
+class RawModeGuard {
+public:
+    bool active() const noexcept { return true; }
+};
+
 #endif  // !_WIN32
 
 // ------------------------------------------------------------------- ширина/юникод
