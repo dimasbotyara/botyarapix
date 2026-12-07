@@ -124,8 +124,8 @@ fs::path expandUser(const fs::path& path) {
 
 std::string toUtf8(const fs::path& path) {
 #if defined(_WIN32)
-    const std::u8string utf8 = path.u8string();
-    return std::string(utf8.begin(), utf8.end());
+    // In C++17, path::u8string() already returns UTF-8 as std::string.
+    return path.u8string();
 #else
     return path.string();
 #endif
