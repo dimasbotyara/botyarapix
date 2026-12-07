@@ -34,6 +34,18 @@ cmake --build build -j
 
 Требования: CMake ≥ 3.16, компилятор с поддержкой C++17.
 
+### Готовые сборки и релизы
+
+CI собирает и тестирует **Windows x64** и **Linux x64**. Для каждого тега вида `v*` (например,
+`v0.2.0`) workflow повторно собирает и проверяет оба варианта, затем прикрепляет архивы к
+GitHub Release: `botyarapix-windows-x64.zip` и `botyarapix-linux-x64.tar.gz`. В архивах находятся
+исполняемый файл и документация; сторонние библиотеки и генераторы уже включены в бинарник.
+Тег можно создать после слияния изменений: `git tag v0.2.0 && git push origin v0.2.0`.
+
+Локальный бинарник также не зависит от текущей папки: приложение не загружает внешние ресурсы;
+JSON-конфигурация хранится в пользовательском каталоге настроек ОС, а не рядом с исполняемым
+файлом или в корне проекта.
+
 ---
 
 ## Управление
@@ -100,7 +112,7 @@ cmake --build build -j
 {
     "$schema": "botyarapix/config/v1",
     "language": "ru",
-    "outputDirectory": "/home/user/Pictures/botyarapix",
+    "outputDirectory": "~/Pictures/botyarapix",
     "lastWidth": 32,
     "lastHeight": 32,
     "lastGenerator": "symmetry",
@@ -114,8 +126,9 @@ cmake --build build -j
 * Запись **атомарная** (`config.json.tmp` + `rename`), битый JSON не роняет программу — берутся
   значения по умолчанию.
 * Значения после загрузки проходят `sanitize()`: размеры зажимаются в 4…512, неизвестный язык → `en`.
-* Папка сохранения по умолчанию: `~/Pictures/botyarapix` (Windows: `%USERPROFILE%\Pictures\botyarapix`),
-  а если `Pictures` нет — `./botyarapix-output`.
+* Папка сохранения по умолчанию: `<домашний каталог>/Pictures/botyarapix` (на Windows —
+  `%USERPROFILE%\Pictures\botyarapix`); приложение создаёт её при необходимости. Если домашний
+  каталог не удаётся определить, используется системная временная папка.
 
 ---
 

@@ -21,9 +21,8 @@ fs::path configDirectory();
 /// Полный путь к config.json.
 fs::path configFile();
 
-/// Папка сохранения картинок по умолчанию:
-///   ~/Pictures/botyarapix (Linux/macOS), %USERPROFILE%\Pictures\botyarapix (Windows),
-///   а если Pictures нет — <текущая папка>/botyarapix-output.
+/// Папка сохранения картинок по умолчанию: <домашний каталог>/Pictures/botyarapix.
+/// Если домашний каталог недоступен, используется системная временная папка.
 fs::path defaultOutputDirectory();
 
 /// Разворачивает ведущий "~" в домашний каталог и нормализует путь.

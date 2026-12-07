@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 
+set(BOTYARAPIX_VERSION "0.1.0" CACHE STRING "Application version (overridden by release CI)")
 project(botyarapix
-    VERSION 0.1.0
+    VERSION ${BOTYARAPIX_VERSION}
     DESCRIPTION "Cross-platform monochrome pixel art generator"
     LANGUAGES CXX)
 
@@ -15,6 +16,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(BOTYARAPIX_STRICT_WARNINGS "Enable -Wall -Wextra -Wpedantic" ON)
+
+# Ship a self-contained Windows executable without requiring users to install
+# the matching MSVC runtime separately.
+if(WIN32)
+    cmake_policy(SET CMP0091 NEW)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 # --------------------------------------------------------- сторонние зависимости
 set(BOTYARAPIX_THIRD_PARTY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
@@ -92,9 +100,13 @@ add_test(NAME list COMMAND botyarapix --list)
 
 # TUI-сценарии: меню в настоящем pty (raw-mode, стрелки, ресайз, Termux).
 # Нужен Python 3 и POSIX (pty); на Windows тест просто не регистрируется.
-if(UNIX)
-    find_program(PYTHON3_EXECUTABLE NAMES python3 python)
-    if(PYTHON3_EXECUTABLE)
+find_program(PYTHON3_EXECUTABLE NAMES python3 python)
+if(PYTHON3_EXECUTABLE)
+    add_test(NAME release_smoke
+        COMMAND ${PYTHON3_EXECUTABLE}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/release_smoke.py"
+                $<TARGET_FILE:botyarapix>)
+    if(UNIX)
         add_test(NAME tui
             COMMAND ${PYTHON3_EXECUTABLE}
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/tui_scenarios.py"

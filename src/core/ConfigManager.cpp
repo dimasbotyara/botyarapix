@@ -5,6 +5,10 @@
 #include <fstream>
 #include <iostream>
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 #include <nlohmann/json.hpp>
 
 #include "core/PlatformPaths.hpp"
@@ -111,7 +115,8 @@ bool ConfigManager::save() {
     root["lastScale"] = config_.lastScale;
 
     // Пишем во временный файл и переименовываем: конфиг не «побьётся» при сбое.
-    const fs::path tempPath = path_.string() + ".tmp";
+    fs::path tempPath = path_;
+    tempPath += fs::path(".tmp");
     {
         std::ofstream out(tempPath, std::ios::trunc);
         if (!out) {
@@ -123,13 +128,19 @@ bool ConfigManager::save() {
         }
     }
 
-    fs::remove(path_, ec);
-    ec.clear();
+#if defined(_WIN32)
+    if (!MoveFileExW(tempPath.c_str(), path_.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        fs::remove(tempPath, ec);
+        return false;
+    }
+#else
     fs::rename(tempPath, path_, ec);
     if (ec) {
         fs::remove(tempPath, ec);
         return false;
     }
+#endif
     return true;
 }
 
