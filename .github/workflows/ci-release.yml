@@ -91,6 +91,11 @@ jobs:
     needs: build-test
     runs-on: ubuntu-22.04
     steps:
+      - name: Check out tag (needed for generated release notes)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download platform packages
         uses: actions/download-artifact@v4
         with:
