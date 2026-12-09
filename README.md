@@ -36,22 +36,26 @@ cmake --build build -j
 
 ### Готовые сборки и релизы
 
-CI собирает и тестирует **Windows x64** и **Linux x64** на каждый push в `main` и на каждый PR.
+CI собирает и тестирует **Windows x64**, **Linux x64** и **macOS** (отдельно Apple Silicon
+`arm64` и Intel `x64`) на каждый push в `main` и на каждый PR.
 Релиз создаётся автоматически по git-тегу — вручную ничего публиковать не нужно:
 
 ```bash
-git tag v0.2.3            # обычный релиз
+git tag v0.2.4            # обычный релиз
 git tag v0.3.0-beta.1     # предрелиз (тег с суффиксом через дефис)
-git push origin v0.2.3
+git push origin v0.2.4
 ```
 
 Что делает workflow для тега:
 
 1. проверяет формат тега (`v1.2.3` или `v1.2.3-beta.1`) и берёт версию из него — она попадает в
    бинарник через `-DBOTYARAPIX_VERSION`, так что `botyarapix --version` всегда совпадает с тегом;
-2. собирает и прогоняет все тесты (`ctest`: selftest, list, release smoke, TUI) на Linux и Windows;
-3. упаковывает архивы `botyarapix-linux-x64.tar.gz` и `botyarapix-windows-x64.zip` (бинарь +
-   `README.md` + `LICENSE`) и считает `SHA256SUMS.txt`;
+2. собирает и прогоняет все тесты (`ctest`: selftest, list, release smoke, TUI) на Linux,
+   Windows и macOS;
+3. упаковывает архивы с указанием ОС и архитектуры в имени файла —
+   `botyarapix-linux-x64.tar.gz`, `botyarapix-windows-x64.zip`,
+   `botyarapix-macos-arm64.tar.gz`, `botyarapix-macos-x64.tar.gz` (бинарь + `README.md` +
+   `LICENSE`) — и считает `SHA256SUMS.txt`;
 4. создаёт GitHub Release с автоматическими заметками (`--generate-notes`) и прикрепляет архивы;
    тег с суффиксом (`-beta.1`, `-rc.1`) публикуется как prerelease.
 
@@ -59,11 +63,15 @@ git push origin v0.2.3
 Пересобрать и опубликовать существующий тег можно вручную:
 `Actions → CI and tagged releases → Run workflow` и указать тег в поле `tag`.
 
+Под macOS бинарник не подписан сертификатом Apple, поэтому при первом запуске снимите
+карантин: `xattr -dr com.apple.quarantine botyarapix`.
+
 Локальный бинарник не зависит от текущей папки и от файлов репозитория: приложение не загружает
 внешние ресурсы (переводы и PNG-код вкомпилированы), JSON-конфигурация хранится в пользовательском
 каталоге настроек ОС, а не рядом с исполняемым файлом или в корне проекта. Это проверяется тестом
 `tests/release_smoke.py`: он копирует бинарь в пустую папку, запускает его из постороннего каталога
 и убеждается, что конфиг попал в каталог ОС, а в рабочей папке не появилось ни одного файла.
+Тестам нужен только стандартный Python 3 (≥ 3.8) — сторонних пакетов устанавливать не требуется.
 
 ---
 

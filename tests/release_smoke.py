@@ -5,6 +5,7 @@
   * бинарь работает один, без файлов репозитория рядом (копия в пустой папке);
   * конфиг пишется только в каталог настроек ОС, никогда в текущую папку;
   * относительный XDG_CONFIG_HOME игнорируется (по спецификации XDG);
+  * на macOS XDG не используется — конфиг всегда в ~/Library/Application Support;
   * без HOME/XDG (Windows) конфиг уходит в системную временную папку, а не в cwd.
 """
 
@@ -63,6 +64,13 @@ def main():
             config_base = root / "appdata"
             env["APPDATA"] = str(config_base)
             env["LOCALAPPDATA"] = str(root / "localappdata")
+        elif sys.platform == "darwin":
+            # macOS ignores XDG_CONFIG_HOME: configs live under
+            # ~/Library/Application Support/botyarapix. Redirect HOME instead.
+            home = root / "home"
+            home.mkdir()
+            env["HOME"] = str(home)
+            config_base = home / "Library" / "Application Support"
         else:
             config_base = root / "xdg-config"
             env["XDG_CONFIG_HOME"] = str(config_base)
@@ -79,7 +87,7 @@ def main():
         if list(work.iterdir()):
             raise AssertionError(f"the app wrote files into its working directory: {list(work.iterdir())}")
 
-        if os.name != "nt":
+        if sys.platform.startswith("linux"):
             home = root / "home"
             home.mkdir()
 
@@ -101,6 +109,20 @@ def main():
             check_config_and_clean_cwd(
                 binary, work3, env3, home / ".config" / "botyarapix" / "config.json",
                 "no XDG_CONFIG_HOME")
+        elif sys.platform == "darwin":
+            # --- Сценарий 2 (macOS): XDG_CONFIG_HOME игнорируется ---
+            # Конфиг всегда в ~/Library/Application Support/botyarapix.
+            home = root / "home"
+            home.mkdir(exist_ok=True)
+            env2 = base_env(root)
+            env2["HOME"] = str(home)
+            env2["XDG_CONFIG_HOME"] = str(root / "xdg-config")
+            work2 = root / "work-xdg-on-macos"
+            work2.mkdir()
+            check_config_and_clean_cwd(
+                binary, work2, env2,
+                home / "Library" / "Application Support" / "botyarapix" / "config.json",
+                "XDG ignored on macOS")
         else:
             # --- Сценарий 2 (Windows): без APPDATA/USERPROFILE — временная папка ---
             env2 = base_env(root)
