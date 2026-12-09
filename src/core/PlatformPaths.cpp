@@ -63,16 +63,22 @@ fs::path homeDirectory() {
             home = drive / tail;
         }
     }
-    return home;
+    return home.is_absolute() ? home : fs::path{};
 #else
     fs::path home = envPath("HOME");
-    return home.empty() ? systemHomeDirectory() : home;
+    // HOME is required to be absolute; a relative value would silently turn
+    // every derived path (config, pictures) into a cwd-relative one.
+    if (home.empty() || !home.is_absolute()) {
+        home = systemHomeDirectory();
+    }
+    return home.is_absolute() ? home : fs::path{};
 #endif
 }
 
 fs::path configDirectory() {
+    fs::path base;
 #if defined(_WIN32)
-    fs::path base = envPath("APPDATA");
+    base = envPath("APPDATA");
     if (base.empty()) {
         base = envPath("LOCALAPPDATA");
     }
@@ -80,21 +86,23 @@ fs::path configDirectory() {
         base = homeDirectory() / "AppData" / "Roaming";
     }
 #elif defined(__APPLE__)
-    fs::path base = homeDirectory() / "Library" / "Application Support";
+    if (!homeDirectory().empty()) {
+        base = homeDirectory() / "Library" / "Application Support";
+    }
 #else
-    fs::path base = envPath("XDG_CONFIG_HOME");
+    base = envPath("XDG_CONFIG_HOME");
     // XDG_CONFIG_HOME is required to be absolute. Ignore a relative value rather
     // than accidentally creating configuration files in the working directory.
     if (base.empty() || !base.is_absolute()) {
-        base = homeDirectory() / ".config";
+        base = homeDirectory().empty() ? fs::path{} : homeDirectory() / ".config";
     }
 #endif
-    if (base.empty()) {
+    if (base.empty() || !base.is_absolute()) {
         // Last resort for restricted environments with no discoverable home dir.
         // Never fall back to the current working directory or the project tree.
         base = tempDirectory();
     }
-    return base.empty() ? fs::path{} : base / "botyarapix";
+    return base.empty() || !base.is_absolute() ? fs::path{} : base / "botyarapix";
 }
 
 fs::path configFile() { return configDirectory() / "config.json"; }
@@ -105,19 +113,25 @@ fs::path defaultOutputDirectory() {
         return home / "Pictures" / "botyarapix";
     }
     const fs::path temp = tempDirectory();
-    return (temp.empty() ? fs::path(".") : temp) / "botyarapix-output";
+    // No home and no temp dir: return empty instead of "." — callers report
+    // an explicit error rather than silently writing into the working directory.
+    return temp.empty() ? fs::path{} : temp / "botyarapix-output";
 }
 
 fs::path expandUser(const fs::path& path) {
+    const fs::path home = homeDirectory();
+    if (home.empty()) {
+        return path;
+    }
     using String = fs::path::string_type;
     const String text = path.native();
     if (text == String(1, static_cast<fs::path::value_type>('~'))) {
-        return homeDirectory();
+        return home;
     }
     if (text.size() >= 2 && text[0] == static_cast<fs::path::value_type>('~') &&
         (text[1] == static_cast<fs::path::value_type>('/') ||
          text[1] == static_cast<fs::path::value_type>('\\'))) {
-        return homeDirectory() / fs::path(text.substr(2));
+        return home / fs::path(text.substr(2));
     }
     return path;
 }
