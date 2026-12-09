@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-set(BOTYARAPIX_VERSION "0.1.0" CACHE STRING "Application version (overridden by release CI)")
+set(BOTYARAPIX_VERSION "0.2.2" CACHE STRING "Application version (overridden by release CI)")
 project(botyarapix
     VERSION ${BOTYARAPIX_VERSION}
     DESCRIPTION "Cross-platform monochrome pixel art generator"
@@ -97,6 +97,14 @@ install(FILES README.md DESTINATION "${CMAKE_INSTALL_DOCDIR}" OPTIONAL)
 enable_testing()
 add_test(NAME selftest COMMAND botyarapix --selftest)
 add_test(NAME list COMMAND botyarapix --list)
+
+# Версия в бинарнике должна совпадать с версией проекта (в релизе — с git-тегом).
+# Ловит устаревший кэш BOTYARAPIX_VERSION и рассинхрон с тегом.
+add_test(NAME version
+    COMMAND ${CMAKE_COMMAND}
+            -DBINARY=$<TARGET_FILE:botyarapix>
+            -DEXPECTED=${PROJECT_VERSION}
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_version.cmake")
 
 # TUI-сценарии: меню в настоящем pty (raw-mode, стрелки, ресайз, Termux).
 # Нужен Python 3 и POSIX (pty); на Windows тест просто не регистрируется.

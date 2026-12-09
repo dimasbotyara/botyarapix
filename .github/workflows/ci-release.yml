@@ -1,20 +1,94 @@
 name: CI and tagged releases
 
+# Релизы создаются автоматически по git-тегу вида v1.2.3 (или v1.2.3-beta.1
+# для предрелиза): push тега -> сборка Linux+Windows -> тесты -> GitHub Release
+# с архивами и SHA256SUMS.txt. Обычный push в main и PR просто собирают и
+# тестируют код, релиз не создают.
+#
+# Как выпустить релиз:
+#   git tag v0.2.3 && git push origin v0.2.3
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v*.*.*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to (re)build and publish, e.g. v0.2.3 (leave empty for a plain CI run)"
+        required: false
+        type: string
 
-permissions:
-  contents: write
+# Один запуск на ref: повторный push отменяет предыдущий PR-запуск,
+# но не отменяет уже идущий релизный.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  resolve:
+    name: Resolve version
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      is_release: ${{ steps.resolve.outputs.is_release }}
+      is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
+    steps:
+      - name: Determine release tag and version
+        id: resolve
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          tag=""
+          if [[ -n "$INPUT_TAG" ]]; then
+            tag="$INPUT_TAG"
+          elif [[ "$REF_TYPE" == "tag" ]]; then
+            tag="$REF_NAME"
+          fi
+
+          if [[ -z "$tag" ]]; then
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            echo "is_release=false" >> "$GITHUB_OUTPUT"
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "Plain CI run (no release tag)."
+            exit 0
+          fi
+
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Release tag '$tag' must look like v1.2.3 or v1.2.3-beta.1"
+            exit 1
+          fi
+
+          # CMake project(VERSION ...) не принимает суффиксы вида -beta.1,
+          # поэтому для сборки берём только числовую часть.
+          version="${tag#v}"
+          version="${version%%-*}"
+          version="${version%%+*}"
+
+          is_prerelease=false
+          if [[ "$tag" == *-* ]]; then is_prerelease=true; fi
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "is_release=true" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$is_prerelease" >> "$GITHUB_OUTPUT"
+          echo "Release run: tag=$tag version=$version prerelease=$is_prerelease"
+
   build-test:
     name: Build and test (${{ matrix.os }})
+    needs: resolve
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -28,21 +102,30 @@ jobs:
           - os: macos-26-intel
             package: macos-x64
 
+    env:
+      RELEASE_VERSION: ${{ needs.resolve.outputs.version }}
+      IS_RELEASE: ${{ needs.resolve.outputs.is_release }}
+
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.tag || github.ref }}
+          persist-credentials: false
 
       - name: Set up Python (TUI and release smoke tests)
         uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
+          python-version: "3.12"
 
       - name: Configure
         shell: bash
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then VERSION="0.1.0"; fi
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBOTYARAPIX_VERSION="$VERSION"
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBOTYARAPIX_VERSION="$RELEASE_VERSION"
+          else
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          fi
 
       - name: Build (Linux / macOS)
         if: runner.os != 'Windows'
@@ -65,7 +148,7 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
 
       - name: Package Linux release
-        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/')
+        if: env.IS_RELEASE == 'true' && runner.os == 'Linux'
         shell: bash
         run: |
           mkdir -p dist
@@ -73,7 +156,7 @@ jobs:
             -C build botyarapix -C "$GITHUB_WORKSPACE" README.md LICENSE
 
       - name: Package Windows release
-        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/')
+        if: env.IS_RELEASE == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
@@ -81,7 +164,7 @@ jobs:
             -DestinationPath "dist/botyarapix-${{ matrix.package }}.zip"
 
       - name: Package macOS release
-        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/')
+        if: env.IS_RELEASE == 'true' && runner.os == 'macOS'
         shell: bash
         run: |
           mkdir -p dist
@@ -89,7 +172,7 @@ jobs:
             -C build botyarapix -C "$GITHUB_WORKSPACE" README.md LICENSE
 
       - name: Upload release package
-        if: startsWith(github.ref, 'refs/tags/')
+        if: env.IS_RELEASE == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: package-${{ matrix.package }}
@@ -99,13 +182,17 @@ jobs:
 
   publish-release:
     name: Publish GitHub release
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: build-test
+    needs: [resolve, build-test]
+    if: needs.resolve.outputs.is_release == 'true'
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - name: Check out tag (needed for generated release notes)
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.resolve.outputs.tag }}
           fetch-depth: 0
 
       - name: Download platform packages
@@ -119,7 +206,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.resolve.outputs.is_prerelease }}
         run: |
           echo "Downloaded release files:"
           find dist -maxdepth 2 -type f -print
@@ -127,17 +215,20 @@ jobs:
             echo "::error::No release packages were downloaded"
             exit 1
           fi
-          set +e
-          output=$(gh release create "$TAG" dist/* --title "botyarapix $TAG" --generate-notes 2>&1)
-          status=$?
-          set -e
-          printf '%s\n' "$output"
-          if [ "$status" -ne 0 ]; then
-            while IFS= read -r line; do
-              line=${line//'%'/'%25'}
-              line=${line//$'\r'/'%0D'}
-              line=${line//$'\n'/'%0A'}
-              printf '::error::%s\n' "$line"
-            done <<< "$output"
-            exit "$status"
+
+          # Контрольные суммы для проверки скачанных архивов.
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+          # Идемпотентно: повторный запуск для того же тега обновляет
+          # ассеты (--clobber), а не падает на "release already exists".
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists — updating assets."
+            gh release upload "$TAG" dist/* --clobber
+          else
+            create_args=(--title "botyarapix $TAG" --generate-notes)
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              create_args+=(--prerelease)
+            fi
+            gh release create "$TAG" dist/* "${create_args[@]}"
           fi
