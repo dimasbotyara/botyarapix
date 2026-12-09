@@ -23,6 +23,10 @@ jobs:
             package: linux-x64
           - os: windows-2022
             package: windows-x64
+          - os: macos-26
+            package: macos-arm64
+          - os: macos-26-intel
+            package: macos-x64
 
     steps:
       - name: Check out source
@@ -40,8 +44,8 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then VERSION="0.1.0"; fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBOTYARAPIX_VERSION="$VERSION"
 
-      - name: Build (Linux)
-        if: runner.os == 'Linux'
+      - name: Build (Linux / macOS)
+        if: runner.os != 'Windows'
         run: cmake --build build --config Release --parallel
 
       - name: Build (Windows)
@@ -75,6 +79,14 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive -Path @("build/Release/botyarapix.exe", "README.md", "LICENSE") `
             -DestinationPath "dist/botyarapix-${{ matrix.package }}.zip"
+
+      - name: Package macOS release
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -czf "dist/botyarapix-${{ matrix.package }}.tar.gz" \
+            -C build botyarapix -C "$GITHUB_WORKSPACE" README.md LICENSE
 
       - name: Upload release package
         if: startsWith(github.ref, 'refs/tags/')

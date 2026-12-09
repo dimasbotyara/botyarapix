@@ -24,6 +24,13 @@ def main():
             config_base = root / "appdata"
             env["APPDATA"] = str(config_base)
             env["LOCALAPPDATA"] = str(root / "localappdata")
+        elif sys.platform == "darwin":
+            # macOS ignores XDG_CONFIG_HOME: configs live under
+            # ~/Library/Application Support/botyarapix. Redirect HOME instead.
+            home = root / "home"
+            home.mkdir()
+            env["HOME"] = str(home)
+            config_base = home / "Library" / "Application Support"
         else:
             config_base = root / "xdg-config"
             env["XDG_CONFIG_HOME"] = str(config_base)
