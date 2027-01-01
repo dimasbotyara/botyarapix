@@ -193,6 +193,10 @@ def scenario_navigation():
           session.selected())
     session.send(b"\x1b[F")
     check("End ведёт в конец", session.selected().startswith(">  4. Exit"), session.selected())
+    # Регрессия: Exit стоит сразу после разделителя, и ↑ раньше «залипал» на нём.
+    session.send(b"\x1b[A")
+    check("↑ с последнего пункта уходит на предыдущий (мимо разделителя)",
+          session.selected().startswith(">  3. Save folder"), session.selected())
     session.send(b"2")
     session.pause(0.4)
     check("цифра 2 открывает экран языка", "Choose language" in session.text())

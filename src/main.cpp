@@ -59,13 +59,29 @@ Controls / Управление: Up/Down (or 1-9) + Enter, Q to cancel.
 }
 
 bool parseSeed(const std::string& text, std::uint64_t& out) {
+    // Справка обещает «десятичное число или 0x...». stoull с основанием 0
+    // трактует ведущий ноль как октальный префикс: "010" превращалось в 8,
+    // а "08" вообще отклонялся. Выбираем основание явно.
+    const std::string value = bp::utils::trim(text);
+    if (value.empty() || value.front() == '-') {
+        return false;  // stoull молча превращает "-1" в 2^64-1 — нам это не надо
+    }
+    int base = 10;
+    std::string digits = value;
+    if (value.size() > 2 && value[0] == '0' && (value[1] == 'x' || value[1] == 'X')) {
+        base = 16;
+        digits = value.substr(2);
+    }
+    if (digits.empty()) {
+        return false;
+    }
     try {
         std::size_t consumed = 0;
-        const unsigned long long value = std::stoull(text, &consumed, 0);
-        if (consumed != text.size()) {
+        const unsigned long long parsed = std::stoull(digits, &consumed, base);
+        if (consumed != digits.size()) {
             return false;
         }
-        out = static_cast<std::uint64_t>(value);
+        out = static_cast<std::uint64_t>(parsed);
         return true;
     } catch (...) {
         return false;
@@ -87,35 +103,71 @@ ParsedArgs parseArgs(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         std::string inlineValue;
+        bool hasInlineValue = false;
         const std::size_t equals = arg.find('=');
         if (arg.rfind("--", 0) == 0 && equals != std::string::npos) {
             inlineValue = arg.substr(equals + 1);
+            hasInlineValue = true;
             arg = arg.substr(0, equals);
         }
 
         // Берёт значение флага: либо из --flag=value, либо из следующего аргумента.
+        // Пустое значение («--out=» или отдельный пустой аргумент) — ошибка,
+        // а не повод съесть следующий аргумент: раньше «--out= --list» молча
+        // превращалось в --out со значением «--list» и уходило в интерактив.
         auto takeValue = [&](std::string& out) {
-            if (!inlineValue.empty()) {
-                out = inlineValue;
-                return true;
+            std::string value;
+            if (hasInlineValue) {
+                value = inlineValue;
+            } else {
+                if (i + 1 >= argc) {
+                    parsed.error = "missing value for " + arg;
+                    return false;
+                }
+                value = argv[++i];
             }
-            if (i + 1 >= argc) {
+            if (value.empty()) {
                 parsed.error = "missing value for " + arg;
                 return false;
             }
-            out = argv[++i];
+            out = value;
+            return true;
+        };
+
+        // Флаг без значения не должен молча глотать «--list=false»:
+        // раньше «--no-preview=false» всё равно отключал превью.
+        auto rejectInlineValue = [&]() {
+            if (!hasInlineValue) {
+                return false;
+            }
+            parsed.error = arg + " does not take a value";
             return true;
         };
 
         if (arg == "-h" || arg == "--help") {
+            if (rejectInlineValue()) {
+                return parsed;
+            }
             parsed.wantHelp = true;
         } else if (arg == "-v" || arg == "--version") {
+            if (rejectInlineValue()) {
+                return parsed;
+            }
             parsed.wantVersion = true;
         } else if (arg == "-l" || arg == "--list") {
+            if (rejectInlineValue()) {
+                return parsed;
+            }
             parsed.options.listGenerators = true;
         } else if (arg == "--selftest") {
+            if (rejectInlineValue()) {
+                return parsed;
+            }
             parsed.options.selfTest = true;
         } else if (arg == "--no-preview") {
+            if (rejectInlineValue()) {
+                return parsed;
+            }
             parsed.options.showPreview = false;
         } else if (arg == "-g" || arg == "--gen") {
             if (!takeValue(parsed.options.generatorId)) {
@@ -190,9 +242,19 @@ ParsedArgs parseArgs(int argc, char** argv) {
             }
             parsed.options.outputDirectory = bp::platform::expandUser(fs::path(value));
         } else if (arg == "--lang") {
-            if (!takeValue(parsed.language)) {
+            std::string value;
+            if (!takeValue(value)) {
                 return parsed;
             }
+            // Translator::fromCode мягок к мусору (любая строка — English),
+            // но для явного флага опечатка не должна молча сбрасывать язык
+            // и переписывать конфиг английским.
+            const std::string normalized = bp::utils::toLower(bp::utils::trim(value));
+            if (normalized != "en" && normalized != "ru") {
+                parsed.error = "invalid --lang: " + value + " (expected ru or en)";
+                return parsed;
+            }
+            parsed.language = normalized;
         } else if (arg == "--config") {
             if (!takeValue(parsed.configPath)) {
                 return parsed;

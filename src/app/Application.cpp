@@ -457,14 +457,17 @@ int Application::runCli(const CliOptions& options) {
     persist_ = false;  // пакетный режим не трогает пользовательский конфиг
     outputOverride_ = options.outputDirectory;
 
-    const bool ok = generateAndSave(*generator, width, height, seed, scale, options.showPreview);
+    const bool ok =
+        generateAndSave(*generator, width, height, seed, scale, options.detail, options.showPreview);
     return ok ? 0 : 1;
 }
 
 bool Application::generateAndSave(const IGenerator& generator, int width, int height,
-                                  std::uint64_t seed, int scale, bool showPreview) {
+                                  std::uint64_t seed, int scale, int detail, bool showPreview) {
     Canvas canvas(width, height);
-    generator.generate(canvas, GenParams{width, height, seed, kDefaultDetail});
+    // --detail раньше парсился, но сюда не доходил: всегда был kDefaultDetail,
+    // и «--detail 0» с «--detail 100» давали одинаковую картинку.
+    generator.generate(canvas, GenParams{width, height, seed, std::clamp(detail, 0, 100)});
 
     if (showPreview) {
         printPreview(canvas, generator, seed);

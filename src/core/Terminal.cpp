@@ -683,7 +683,12 @@ int Terminal::menuFallback(const std::string& title, const std::string& hint,
         }
         std::cout << "  ";
         if (item.enabled) {
-            std::cout << (number + 1) << ". ";
+            // Нумеруем только выбираемые пункты — ровно как в интерактивном
+            // меню и в разборе ввода ниже (choice-1 -> selectable[]).
+            // Раньше отключённый пункт тоже съедал номер: печаталось
+            // «3. Second», а вводимая «3» выбирала третий ВЫБИРАЕМЫЙ пункт.
+            ++number;
+            std::cout << number << ". ";
         } else {
             std::cout << "-. ";
         }
@@ -695,7 +700,6 @@ int Terminal::menuFallback(const std::string& title, const std::string& hint,
             std::cout << "  [---]";
         }
         std::cout << '\n';
-        ++number;
     }
     std::cout << std::flush;
 
@@ -869,24 +873,35 @@ int Terminal::menu(const std::string& title, const std::string& hint,
         cursorRowValid = (terminalRows <= 0) || (count < terminalRows);
 
         const KeyPress key = readKey();
+        // Позиция курсора внутри selectable[]: навигацию ведём по выбираемым
+        // пунктам, а не по сырым индексам. Раньше Up/Down двигали сырой
+        // индекс, а nearestSelectable искал вперёд — ↑ с пункта над
+        // разделителем (Exit в главном меню) «залипал» и не двигался.
+        int position = static_cast<int>(std::find(selectable.begin(), selectable.end(), cursor) -
+                                        selectable.begin());
+        if (position >= totalSelectable) {
+            position = totalSelectable - 1;  // курсор не на выбираемом — починит нормализация ниже
+        }
         switch (key.type) {
             case KeyPress::Type::Up:
-                cursor = (cursor > 0) ? cursor - 1 : count - 1;
+                cursor = selectable[static_cast<std::size_t>((position - 1 + totalSelectable) %
+                                                              totalSelectable)];
                 break;
             case KeyPress::Type::Down:
-                cursor = (cursor + 1) % count;
+                cursor = selectable[static_cast<std::size_t>((position + 1) % totalSelectable)];
                 break;
             case KeyPress::Type::Home:
-                cursor = 0;
+                cursor = selectable.front();
                 break;
             case KeyPress::Type::End:
-                cursor = count - 1;
+                cursor = selectable.back();
                 break;
             case KeyPress::Type::PageUp:
-                cursor = std::max(0, cursor - 5);
+                cursor = selectable[static_cast<std::size_t>(std::max(0, position - 5))];
                 break;
             case KeyPress::Type::PageDown:
-                cursor = std::min(count - 1, cursor + 5);
+                cursor = selectable[static_cast<std::size_t>(
+                    std::min(totalSelectable - 1, position + 5))];
                 break;
             case KeyPress::Type::Digit:
                 if (key.digit >= 1 && key.digit <= totalSelectable) {

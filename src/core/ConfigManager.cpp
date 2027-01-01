@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <limits>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -74,13 +75,37 @@ bool ConfigManager::load() {
             return false;
         }
 
-        config_.language = root.value("language", config_.language);
-        config_.lastGenerator = root.value("lastGenerator", config_.lastGenerator);
-        config_.lastWidth = root.value("lastWidth", config_.lastWidth);
-        config_.lastHeight = root.value("lastHeight", config_.lastHeight);
-        config_.lastScale = root.value("lastScale", config_.lastScale);
+        // Каждое поле читаем отдельно и только при совпадении типа:
+        // json.value<T> бросает исключение на несовпадении («lastWidth":"oops»,
+        // "outputDirectory":null), и один битый ключ раньше сбрасывал ВЕСЬ
+        // конфиг к значениям по умолчанию — язык, папку и всё остальное.
+        auto readString = [&](const char* key, std::string& dest) {
+            const auto it = root.find(key);
+            if (it != root.end() && it->is_string()) {
+                dest = it->get<std::string>();
+            }
+        };
+        auto readInt = [&](const char* key, int& dest) {
+            const auto it = root.find(key);
+            if (it != root.end() && it->is_number()) {
+                try {
+                    const long long value = it->get<long long>();
+                    dest = static_cast<int>(std::clamp<long long>(
+                        value, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
+                } catch (const std::exception&) {
+                    // не целое число — оставляем значение по умолчанию
+                }
+            }
+        };
 
-        const std::string outputDir = root.value("outputDirectory", std::string{});
+        readString("language", config_.language);
+        readString("lastGenerator", config_.lastGenerator);
+        readInt("lastWidth", config_.lastWidth);
+        readInt("lastHeight", config_.lastHeight);
+        readInt("lastScale", config_.lastScale);
+
+        std::string outputDir;
+        readString("outputDirectory", outputDir);
         if (!outputDir.empty()) {
             config_.outputDirectory = platform::expandUser(fs::path(outputDir));
         }

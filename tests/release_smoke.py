@@ -22,6 +22,76 @@ def run(binary, args, cwd, env):
                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 
+def run_capture(binary, args, cwd, env):
+    return subprocess.run([str(binary), *args], cwd=cwd, env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def generate_png_bytes(binary, cwd, env, output, extra_args):
+    run(binary, ["--gen", "cellular", "--size", "32", "--seed", "42",
+                 "--out", str(output), "--no-preview", *extra_args], cwd, env)
+    images = list(output.glob("*.png"))
+    if len(images) != 1:
+        raise AssertionError(f"expected exactly one PNG in {output}, got {images}")
+    return images[0].read_bytes()
+
+
+def check_cli_regressions(binary, root, work, env):
+    """Регрессии, найденные аудитом: --detail, сиды, пустые значения, битый конфиг."""
+    # --detail раньше парсился, но игнорировался: 0 и 100 давали одинаковый PNG.
+    coarse = generate_png_bytes(binary, work, env, root / "detail0", ["--detail", "0"])
+    fine = generate_png_bytes(binary, work, env, root / "detail100", ["--detail", "100"])
+    if coarse == fine:
+        raise AssertionError("--detail 0 and --detail 100 produced identical PNGs")
+
+    # Сид: справка обещает десятичный вид, но «010» читался как октальный 8,
+    # а «08» отклонялся. Теперь оба — обычные десятичные числа.
+    run(binary, ["--gen", "random", "--size", "8", "--seed", "8", "--scale", "1",
+                 "--out", str(root / "seed8plain"), "--no-preview"], work, env)
+    run(binary, ["--gen", "random", "--size", "8", "--seed", "08", "--scale", "1",
+                 "--out", str(root / "seed08"), "--no-preview"], work, env)
+    run(binary, ["--gen", "random", "--size", "8", "--seed", "010", "--scale", "1",
+                 "--out", str(root / "seed010"), "--no-preview"], work, env)
+    run(binary, ["--gen", "random", "--size", "8", "--seed", "10", "--scale", "1",
+                 "--out", str(root / "seed10"), "--no-preview"], work, env)
+    def only_png(folder):
+        return next((root / folder).glob("*.png")).read_bytes()
+    if only_png("seed08") != only_png("seed8plain"):
+        raise AssertionError("--seed 08 should mean decimal 8")
+    if only_png("seed010") != only_png("seed10"):
+        raise AssertionError("--seed 010 should mean decimal 10, not octal 8")
+    rejected = run_capture(binary, ["--gen", "random", "--seed", "-1"], work, env)
+    if rejected.returncode == 0:
+        raise AssertionError("--seed -1 must be rejected, not wrapped to 2^64-1")
+
+    # Пустое значение после «=» не должно съедать следующий аргумент
+    # («--out= --list» раньше уходил в интерактив вместо ошибки).
+    for args in (["--out=", "--list"], ["--lang=", "--list"], ["--list=x"]):
+        result = run_capture(binary, args, work, env)
+        if result.returncode != 2:
+            raise AssertionError(f"{args} must exit with code 2, got {result.returncode}")
+
+    # Опечатка в --lang не должна молча переключать язык на английский.
+    result = run_capture(binary, ["--lang", "xx", "--list"], work, env)
+    if result.returncode != 2:
+        raise AssertionError(f"--lang xx must exit with code 2, got {result.returncode}")
+
+    # Один битый ключ в конфиге не сбрасывает все остальные настройки:
+    # «lastWidth":"oops» и "outputDirectory":null не должны терять язык.
+    config_dir = root / "salvage"
+    config_dir.mkdir()
+    config_path = config_dir / "config.json"
+    config_path.write_text(
+        '{"language":"ru","lastWidth":"oops","lastHeight":64,'
+        '"lastGenerator":"cellular","lastScale":16,"outputDirectory":null}',
+        encoding="utf-8")
+    result = run_capture(binary, ["--config", str(config_path), "--list"], work, env)
+    if result.returncode != 0 or "Выбор алгоритма" not in result.stdout:
+        raise AssertionError(
+            "a corrupt config field reset the whole config (language was lost): "
+            f"rc={result.returncode}, stdout={result.stdout[:200]!r}")
+
+
 def base_env(root):
     """Окружение без переменных, влияющих на пути, + временная папка внутри root."""
     env = os.environ.copy()
