@@ -110,7 +110,14 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve.outputs.tag || github.ref }}
+          # ref задаём только для релизного тега. Пустой ref (PR, push в main,
+          # workflow_dispatch без тега) checkout трактует по умолчанию:
+          # берёт github.ref + github.sha события и фетчит коммит по SHA.
+          # Явный `|| github.ref` ломал PR-запуски: для pull_request это
+          # refs/pull/<N>/merge, и если PR смержили/закрыли до старта job,
+          # GitHub уже удалил этот ref — checkout падал с
+          # "couldn't find remote ref refs/pull/<N>/merge" (run 53198897013).
+          ref: ${{ needs.resolve.outputs.tag }}
           persist-credentials: false
 
       - name: Set up Python (TUI and release smoke tests)
