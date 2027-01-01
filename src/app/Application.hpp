@@ -64,7 +64,7 @@ private:
     // --- действия ---
     void printPreview(const Canvas& canvas, const IGenerator& generator, std::uint64_t seed) const;
     bool generateAndSave(const IGenerator& generator, int width, int height, std::uint64_t seed,
-                         int scale, bool showPreview);
+                         int scale, int detail, bool showPreview);
     bool saveImage(const Canvas& canvas, const IGenerator& generator, std::uint64_t seed,
                    int scale);
     void persistConfig();

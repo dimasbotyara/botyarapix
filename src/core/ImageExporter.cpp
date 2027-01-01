@@ -95,8 +95,11 @@ ImageExporter::Result ImageExporter::savePng(const Canvas& canvas, int scale, co
         return result;
     }
 
+    // Голое имя файла («art.png») — родительский каталог пуст, это текущая
+    // папка: создавать нечего. Раньше ensureDirectory("") отклонял такой путь.
+    const fs::path parent = file.parent_path();
     std::string dirError;
-    if (!ensureDirectory(file.parent_path(), &dirError)) {
+    if (!parent.empty() && !ensureDirectory(parent, &dirError)) {
         result.error = dirError;
         return result;
     }
